@@ -8,6 +8,10 @@
    "where": "python-only",
    "why": "STEMS_DRUMS calls the stemsplit CLI (Mides-Games/stemsplit) as a separate process, an experiment the Rust engine does not run"
   },
+  "StemsGuitarTests": {
+   "where": "python-only",
+   "why": "STEMS_GUITAR reads stemsplit's other stem through the same separate process as STEMS_DRUMS, an experiment the Rust engine does not run"
+  },
   "MeasurementRunTests": {
    "where": "python-only",
    "why": "overtone_runs.py: the bench's timing stages run on a server, queued and kept on disk, which no Rust crate holds"

@@ -122,6 +122,8 @@ EXPERIMENTS = {
     "percussive-octave-rule": {"PERCUSSIVE_INPUT": 1.0, "OCTAVE_RULE": True},
     "stems-drums": {"STEMS_DRUMS": True},
     "stems-drums-mix": {"STEMS_DRUMS": True, "CHANGE_POINTS": True, "OCTAVE_RULE": True},
+    "stems-guitar": {"STEMS_GUITAR": True},
+    "stems-guitar-drums": {"STEMS_GUITAR": True, "STEMS_DRUMS": True},
     "change-points": {"CHANGE_POINTS": True},
     "tempo-runs-off": {"TEMPO_RUNS_BEAT_THIS": False},
     "change-on-beat": {"CHANGE_ON_BEAT": True},

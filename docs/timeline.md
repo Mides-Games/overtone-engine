@@ -20,6 +20,80 @@ version is `v1.0.0-stable` (2026-10-28).
 
 ---
 
+## Unreleased — 2026-12-14 · The separated guitar refuses band songs; with the drums it wins none (roadmap 27.13)
+
+The owner's idea: the guitar, not the drums, holds a band's beat when the drummer drifts,
+so read the attacks from a separated guitar. Stemsplit has no guitar stem; its "other"
+(everything but drums, bass and voice: in a band, mostly the guitars) stands in for it.
+Full write-up, every variant and the next steps: `docs/experiments/2026-12-14-stems-guitar.md`.
+
+No change for anyone using Overtone: the new input is an experiment behind flags, off.
+`STEMS_GUITAR` reads Stemsplit's "other" stem as the Rust core's onset source; with
+`STEMS_DRUMS` too, both stems, each at its own peak, summed. `STEMS_MIX_WEIGHT` (0) blends
+the mix back in; `STEMSPLIT_CACHE` (empty) lets the bench keep each separated stem by
+audio and weights, so every variant separates a song once. Experiments `stems-guitar`
+and `stems-guitar-drums`. With the flags off nothing moves, and the drums-only path
+reads the same stem as before.
+
+### Measured
+
+This PC, the whole bands-variable stage (169 songs of the local index, 160 audios scored:
+118 dev / 42 held out, 674 / 227 ranked maps by the local osu!.db), app engine, Beat This!
+vote off as on the server; master 449c419d's code plus the flags. The local baseline
+reproduces the server's (runs 428c5f / 2c021d): with the same lead, 33 of 33 songs read the
+same. Stemsplit's local weights (SHA-256 694c88…), not the server's v0.2.0. Paired song by
+song, the lead fitted on each run's own dev maps, 10 000 bootstrap draws over songs (seed 0):
+
+| variant | split | songs | songs rankable, without → with | change, 95 % interval | fixed / broken | analysis per song, median |
+|---|---|---|---|---|---|---|
+| stems-guitar | dev | 118 | 50.0 → 7.6 % | −42.4 [−51.7, −33.1] | 0 / 50 | 58 → 38 s |
+| stems-guitar | held out | 42 | 54.8 → 9.5 % | −45.2 [−59.5, −31.0] | 0 / 19 | |
+| stems-guitar-drums | dev | 118 | 50.0 → 51.7 % | +1.7 [−1.7, +5.1] | 3 / 1 | 58 → 110 s |
+| stems-guitar-drums | held out | 42 | 54.8 → 50.0 % | −4.8 [−11.9, +0.0] | 0 / 2 | |
+| stems-drums | dev | 118 | 50.0 → 51.7 % | +1.7 [−1.7, +5.1] | 3 / 1 | 58 → 64 s |
+| stems-drums | held out | 42 | 54.8 → 52.4 % | −2.4 [−7.1, +0.0] | 0 / 1 | |
+
+- The guitar alone: the core refuses 124 of the 160 songs ("no rhythmic pulse"). Over the
+  first minute of six songs the "other" stem's onset envelope is flat (95th percentile over
+  median 1.6-1.9, against 3.1-6.7 for the drums stem) with twice the peaks (410-660 a
+  minute against 230-390): sustained distorted guitars and mask noise.
+- Guitar and drums against the drums alone: dev +0.0 [−3.4, +3.4] (2 / 2), held out
+  −2.4 [−11.9, +4.8] (1 / 2). The guitar adds nothing to the drums.
+- The drums alone repeat the server's 2026-11-15 held-out result exactly (−2.4, 0 / 1).
+- Choosing per song (roadmap 28.4's question): an oracle taking the better of the mix and
+  guitar+drums would add 3 dev songs (+2.5 [+0.0, +5.9]) and no held-out one; the same with
+  the drums. Rules without the map (the core's stability, its residual, "the mix went to
+  v3"): −1.7 to +0.8 dev, 0 to −2.4 held out.
+- Cost on this PC, busy with other sessions (times indicative): separating a 4.2-minute song
+  takes 1-3 minutes and 0.9-1.1 GB, whichever stems; guitar+drums' 110 s median includes it.
+- The guitar blended half and half with the mix (`STEMS_MIX_WEIGHT` 0.5), on the stage's
+  first 44 songs (32 dev / 12 held out): no song refused any more, but dev 59.4 → 56.2 %,
+  −3.1 [−15.6, +9.4] (2 / 3), held out 50.0 → 58.3 %, +8.3 [+0.0, +25.0] (1 / 0). Dev
+  loses, so it was not run on the rest (workflow §3.1: dev first).
+- Also re-measured, on the server's master bundles of bands (428c5f / 2c021d, `replay.py
+  --check`: 114 of 114 audios reproduce): the 40 experiments whose flags differ from
+  master's defaults, `--relead`. None gains a dev or held-out song; `song-octave` (−2.5 /
+  −4.9 points), `change-on-beat` (−4.9 / −4.9) and the loose drift windows lose. The ones
+  on v3's tracker read 0 because a replay keeps the 49 songs v3 answered.
+- A tool finding: on Windows, `overtone_runs.py worker --experiment` sets the flags in the
+  parent only, and `corpus_b.run_analyses` analyses in spawned processes that start from
+  the defaults, so an experiment run that way on Windows measures the baseline without a
+  word. The server forks and is not affected. These runs set the flags in each process.
+
+### Rejected / tried and dropped
+
+- **The guitar stem as the onset source** (alone, with the drums, or blended with the mix):
+  the core refuses three songs in four on the guitar alone; with the drums no held-out song
+  is fixed and two break, at twice the run time before separating; blended with the mix it
+  loses a dev song net. There is nothing to ask the server for.
+- **A per-song choice between the mix and a stem** (28.4): its ceiling is 3 dev songs and
+  0 held out on bands, so no rule for it was written.
+- **A real guitar stem** (htdemucs_6s, Demucs): not tried. Its weights are trained on
+  non-commercial data (Stemsplit's licence rule excludes Demucs code and weights), it needs
+  PyTorch, and the ceiling above leaves little for it to win.
+
+---
+
 ## Unreleased — 2026-11-17 · Security review of the site, the worker and the bot's new features
 
 The first review since 2026-10-27, at the owner's request ("make it as secure as

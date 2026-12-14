@@ -747,22 +747,15 @@ def worker(argv: list[str] | None = None) -> int:
     sys.path.insert(0, str(BENCH))
     import multiprocessing
     if os.name != "nt":
-        # Analyses in parallel fork from here, so they keep what is set below.
+        # Analyses fork from here, so they keep what is set below.
         multiprocessing.set_start_method("fork", force=True)
-    elif not args.beat_vote and "--jobs" in tool_args:
-        # Windows cannot fork: a parallel analysis would start afresh, with
-        # the vote on. One at a time keeps the vote off as asked.
-        at = tool_args.index("--jobs") + 1
-        if at < len(tool_args) and tool_args[at] != "1":
-            print("overtone run: one analysis at a time (Windows cannot fork; the vote stays off)")
-            tool_args[at] = "1"
-    import overtone as ta
-    if not args.beat_vote:
-        ta._BEAT_THIS_SESSION[:] = [None]
-    for name, value in EXPERIMENTS.get(args.experiment or "", {}).items():
-        setattr(ta, name, value)
     import corpus_b
     import single_bpm
+    settings = dict(EXPERIMENTS.get(args.experiment or "", {}))
+    # This process, and every analysing process: Windows cannot fork, so
+    # each one there sets them again as it starts (corpus_b.set_up_worker).
+    corpus_b.set_up_worker(settings, args.beat_vote)
+    corpus_b.WORKER_SETUP = (settings, args.beat_vote)
     cache = Path(args.cache)
     corpus_b.CACHE_DIR = cache / "corpus_b"
     single_bpm.CACHE_DIR = cache / "single_bpm"

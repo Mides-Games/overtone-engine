@@ -849,6 +849,18 @@ STEMSPLIT_CLI = os.environ.get("STEMSPLIT_CLI", "stemsplit")
 STEMSPLIT_MODEL = os.environ.get("STEMSPLIT_MODEL", "")
 STEMSPLIT_WEIGHTS = "stemsplit.safetensors"
 STEMSPLIT_TIMEOUT_S = 900.0
+#: The guitar stem for the grid (STEMS_GUITAR, the owner's idea of
+#: 2026-12-14: in a band the guitar holds the beat when the drummer drifts).
+#: Stemsplit has no guitar stem: this reads its "other" (drum_signal.GUITAR_STEM).
+#: With STEMS_DRUMS too, both stems, each peak-normalized, summed. Off until
+#: measured (experiments stems-guitar, stems-guitar-drums); fails as STEMS_DRUMS
+#: does when the separator is missing.
+STEMS_GUITAR = False
+#: How much of the mix a stems input keeps (0: the stem alone, 1: the mix).
+STEMS_MIX_WEIGHT = 0.0
+#: A folder where the bench keeps separated stems by audio and weights, so
+#: every stems variant separates a song once. Empty (the default) keeps nothing.
+STEMSPLIT_CACHE = os.environ.get("STEMSPLIT_CACHE", "")
 
 
 #: A per-song octave rule fitted on the server's stages (OCTAVE_RULE). The

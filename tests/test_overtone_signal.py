@@ -1,4 +1,5 @@
 """Engine tests: Audio in and the signal under the analysis: loading, stopping, memory, onsets, drums."""
+import contextlib
 import json
 import os
 import sys
@@ -893,6 +894,83 @@ class StemsDrumsTests(unittest.TestCase):
             out = self.ta._percussive(self.y, 22050)
         self.assertEqual(out.shape, self.y.shape)
         self.assertLessEqual(float(np.max(np.abs(out))), 1.0 + 1e-6)
+
+
+class StemsGuitarTests(unittest.TestCase):
+    """STEMS_GUITAR: stemsplit's "other" stem (it has no guitar stem) as the
+    onset source, alone or summed with the drums, with a fake separator."""
+
+    def setUp(self):
+        import overtone
+        from overtone import drum_signal
+        self.ta, self.ds = overtone, drum_signal
+        n = 4000
+        self.y = (np.sin(np.arange(n) * 0.05) * 0.5).astype(np.float32)
+        self.drums = np.zeros(n, dtype=np.float32)
+        self.drums[::500] = 0.2
+        self.other = (np.sin(np.arange(n) * 0.11) * 0.05).astype(np.float32)
+        self.asked: list[tuple] = []
+
+    def fake_run(self, y, sr, names, binary, model):
+        self.asked.append(tuple(names))
+        return {name: {"drums": self.drums, "other": self.other}[name].copy() for name in names}
+
+    def run_with(self, **flags):
+        flags = {"STEMS_DRUMS": False, "STEMS_GUITAR": False, "STEMS_MIX_WEIGHT": 0.0,
+                 "STEMSPLIT_CACHE": "", **flags}
+        with contextlib.ExitStack() as stack:
+            for name, value in flags.items():
+                stack.enter_context(mock.patch.object(self.ta, name, value))
+            stack.enter_context(mock.patch.object(self.ds, "_separator", lambda: ("stemsplit", self.model)))
+            stack.enter_context(mock.patch.object(self.ds, "_stems_run", self.fake_run))
+            return self.ta._percussive(self.y, 22050)
+
+    @property
+    def model(self) -> str:
+        return os.path.abspath(__file__)
+
+    def test_guitar_reads_the_other_stem_alone(self):
+        out = self.run_with(STEMS_GUITAR=True)
+        self.assertEqual(self.asked, [("other",)])
+        np.testing.assert_allclose(out, self.other / np.max(np.abs(self.other)), atol=1e-6)
+
+    def test_guitar_and_drums_sum_each_at_its_own_peak(self):
+        out = self.run_with(STEMS_GUITAR=True, STEMS_DRUMS=True)
+        self.assertEqual(self.asked, [("drums", "other")])
+        both = self.drums / 0.2 + self.other / np.max(np.abs(self.other))
+        np.testing.assert_allclose(out, both / np.max(np.abs(both)), atol=1e-6)
+        self.assertEqual(out.shape, self.y.shape)
+
+    def test_mix_weight_blends_the_mix_back_in(self):
+        out = self.run_with(STEMS_GUITAR=True, STEMS_MIX_WEIGHT=0.5)
+        blend = 0.5 * self.other / np.max(np.abs(self.other)) + 0.5 * self.y / np.max(np.abs(self.y))
+        np.testing.assert_allclose(out, blend / np.max(np.abs(blend)), atol=1e-6)
+
+    def test_drums_alone_is_unchanged(self):
+        out = self.run_with(STEMS_DRUMS=True)
+        self.assertEqual(self.asked, [("drums",)])
+        np.testing.assert_allclose(out, self.drums / 0.2, atol=1e-6)
+
+    def test_the_cache_separates_a_song_once(self):
+        with tempfile.TemporaryDirectory() as folder:
+            first = self.run_with(STEMS_GUITAR=True, STEMS_DRUMS=True, STEMSPLIT_CACHE=folder)
+            again = self.run_with(STEMS_GUITAR=True, STEMSPLIT_CACHE=folder)
+        self.assertEqual(self.asked, [("drums", "other")])
+        self.assertEqual(first.shape, again.shape)
+        np.testing.assert_allclose(again, self.other / np.max(np.abs(self.other)), atol=1e-5)
+
+    def test_missing_separator_fails_for_the_guitar_too(self):
+        with mock.patch.object(self.ta, "STEMS_GUITAR", True), \
+                mock.patch.object(self.ta, "STEMSPLIT_CLI", "no-such-stemsplit-binary"):
+            with self.assertRaisesRegex(RuntimeError, "not installed"):
+                self.ta._percussive(self.y, 22050)
+
+    def test_the_experiments_are_offered(self):
+        import overtone_runs
+        self.assertEqual(overtone_runs.EXPERIMENTS["stems-guitar"], {"STEMS_GUITAR": True})
+        self.assertEqual(overtone_runs.EXPERIMENTS["stems-guitar-drums"],
+                         {"STEMS_GUITAR": True, "STEMS_DRUMS": True})
+        self.assertFalse(self.ta.STEMS_GUITAR)
 
 
 class EngineLayoutTests(unittest.TestCase):

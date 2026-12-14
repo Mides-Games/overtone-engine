@@ -1080,6 +1080,64 @@ class KilledAnalysisTests(unittest.TestCase):
         self.assertEqual(self._run([], 2)[1], [])
 
 
+class WorkerSettingsTests(unittest.TestCase):
+    """bench/corpus_b.run_analyses: every analysing process takes the run's
+    experiment and vote setting, on Windows too, where it starts afresh."""
+
+    def setUp(self):
+        bench = str(Path(__file__).resolve().parent.parent / "bench")
+        if bench not in sys.path:
+            sys.path.insert(0, bench)
+        import corpus_b
+        self.corpus_b = corpus_b
+        self.addCleanup(setattr, corpus_b, "WORKER_SETUP", corpus_b.WORKER_SETUP)
+
+    def _seen(self, attribute, jobs):
+        import io
+        import dying_worker
+        todo = [({"id": f"s{n:05d}"}, attribute) for n in range(3)]
+        with mock.patch("sys.stdout", new_callable=io.StringIO):
+            return [result for _, result in
+                    self.corpus_b.run_analyses(todo, "python", None, jobs, work=dying_worker.settings)]
+
+    def test_every_process_takes_the_experiment_and_the_vote(self):
+        import overtone
+        self.assertFalse(hasattr(overtone, "WORKER_SETUP_PROBE"))
+        self.corpus_b.WORKER_SETUP = ({"WORKER_SETUP_PROBE": 7}, False)
+        for jobs in (1, 2):
+            with self.subTest(jobs=jobs):
+                seen = self._seen("WORKER_SETUP_PROBE", jobs)
+                self.assertEqual([r["value"] for r in seen], [7, 7, 7])
+                self.assertEqual([r["vote_off"] for r in seen], [True] * 3)
+        # the parent itself was left as it was
+        self.assertFalse(hasattr(overtone, "WORKER_SETUP_PROBE"))
+
+    def test_no_experiment_leaves_the_defaults(self):
+        seen = self._seen("WORKER_SETUP_PROBE", 2)
+        self.assertEqual([r["value"] for r in seen], [None] * 3)
+
+    def test_the_worker_command_hands_its_experiment_to_the_pool(self):
+        import overtone
+        import overtone_runs as runs
+        import single_bpm
+        import stages
+        name, flags = next(iter(runs.EXPERIMENTS.items()))
+        saved = {k: getattr(overtone, k) for k in flags}
+        session = list(overtone._BEAT_THIS_SESSION)
+        self.addCleanup(lambda: [setattr(overtone, k, v) for k, v in saved.items()])
+        self.addCleanup(lambda: overtone._BEAT_THIS_SESSION.__setitem__(slice(None), session))
+        self.addCleanup(setattr, single_bpm, "CACHE_DIR", single_bpm.CACHE_DIR)
+        self.addCleanup(setattr, stages, "OUT_DIR", stages.OUT_DIR)
+        self.addCleanup(setattr, self.corpus_b, "CACHE_DIR", self.corpus_b.CACHE_DIR)
+        handed = []
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(stages, "main", lambda argv: handed.append(self.corpus_b.WORKER_SETUP) or 1), \
+                mock.patch("sys.stdout"):
+            runs.worker(["--cache", tmp, "--result", str(Path(tmp) / "run" / "r.json"),
+                         "--experiment", name, "stages", "anime-single"])
+        self.assertEqual(handed, [(flags, False)])
+
+
 class ReplayTests(unittest.TestCase):
     """bench/replay.py: the conventions re-run on the Rust core's kept report
     give the lines the run gave (roadmap 29.1)."""

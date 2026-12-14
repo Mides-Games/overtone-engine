@@ -504,6 +504,21 @@ def analyse(audio: str, engine: str, cli: str | None) -> dict:
 #: What a song answers when the process analysing it was killed.
 KILLED = "the analysis was killed, most likely by the memory cap"
 
+#: What every analysing process sets on ``overtone`` before its first song:
+#: (the experiment's {attribute: value}, whether the Beat This! vote is on).
+#: overtone_runs' worker fills it. On Linux the processes fork and inherit
+#: what the parent set anyway; Windows starts them afresh, and without this
+#: an experiment there measured the defaults with no word (2026-12-14).
+WORKER_SETUP: tuple[dict, bool] = ({}, True)
+
+
+def set_up_worker(settings: dict, beat_vote: bool) -> None:
+    """The pool's initializer: an analysing process takes the run's settings."""
+    if not beat_vote:
+        ta._BEAT_THIS_SESSION[:] = [None]
+    for name, value in settings.items():
+        setattr(ta, name, value)
+
 
 def run_analyses(todo: list[tuple[dict, str]], engine: str, cli: Path | None, jobs: int, work=None):
     """Each (track, analysis) as it finishes, in manifest order, with a line
@@ -524,7 +539,8 @@ def run_analyses(todo: list[tuple[dict, str]], engine: str, cli: Path | None, jo
     while waiting or alone:
         batch, workers = ([alone.pop(0)], 1) if alone else (waiting, max(1, jobs))
         started = time.perf_counter()
-        pool = ProcessPoolExecutor(max_workers=workers)
+        pool = ProcessPoolExecutor(max_workers=workers, initializer=set_up_worker,
+                                   initargs=WORKER_SETUP)
         futures = {n: pool.submit(work, todo[n][1], engine, cli_arg) for n in batch}
         try:
             for n in batch:
